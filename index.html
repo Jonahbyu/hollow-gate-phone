@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#08090d">
+<meta name="robots" content="noindex">
+<title>Hollow Gate</title>
+<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #08090d; color: #e6dfcc; overflow: hidden; touch-action: none; overscroll-behavior: none; font-family: Georgia, serif;
+	-webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+.over { position: fixed; inset: 0; background: #08090d; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
+.over img { width: 112px; border-radius: 22px; }
+.over h1 { font-weight: normal; letter-spacing: 4px; margin: 0; font-size: 28px; }
+#bar { width: 240px; height: 4px; background: #2a2b33; } #fill { width: 0; height: 100%; background: #e6dfcc; }
+#go { display: none; font: 20px Georgia, serif; color: #08090d; background: #e6dfcc; border: 0; border-radius: 28px; padding: 14px 44px; }
+#note { font-size: 14px; opacity: .7; padding: 0 24px; }
+#turn { display: none; z-index: 3; font-size: 20px; }
+@media (orientation: portrait) and (pointer: coarse) { #turn { display: flex; } }
+</style>
+<script>
+// Fewer dots to paint is what a phone gains most from. The game reads this once, as it opens.
+(function () {
+	const real = window.devicePixelRatio || 1;
+	const most = localStorage.getItem('hg-picture') === 'sharp' ? 3 : 1.75;
+	Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => Math.min(real, most) });
+}());
+</script>
+<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
+
+</head>
+<body>
+<canvas id="canvas">Your browser can't show this game.</canvas>
+<div id="cover" class="over"><img src="index.png" alt=""><h1>Hollow Gate</h1><div id="bar"><div id="fill"></div></div>
+<button id="go">Play</button><div id="note">Loading</div></div>
+<div id="turn" class="over">Turn your phone sideways</div>
+<script src="index.js"></script>
+<script>
+const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29465576,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+let engine;
+const el = (id) => document.getElementById(id);
+const fail = (err) => { console.error(err); el('bar').style.display = 'none'; el('note').textContent = 'It did not start: ' + (err && err.message || err); };
+
+// A newer build takes over the next time the page is opened, instead of whenever every tab is shut.
+if ('serviceWorker' in navigator) {
+	navigator.serviceWorker.getRegistration().then((reg) => {
+		if (!reg) return;
+		const swap = (worker) => { if (worker && navigator.serviceWorker.controller) worker.postMessage('update'); };
+		swap(reg.waiting);
+		reg.addEventListener('updatefound', () => {
+			const next = reg.installing;
+			next.addEventListener('statechange', () => { if (next.state === 'installed' && el('cover')) swap(next); });
+		});
+		reg.update().catch(() => {});
+	});
+}
+
+const whole = () => {
+	const root = document.documentElement;
+	if (document.fullscreenElement || !root.requestFullscreen || matchMedia('(display-mode: fullscreen)').matches) return Promise.resolve();
+	return root.requestFullscreen({ navigationUI: 'hide' }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape')).catch(() => {});
+};
+const touch = matchMedia('(pointer: coarse)').matches;
+
+const ready = () => {
+	el('bar').style.display = 'none';
+	el('note').textContent = '';
+	el('go').style.display = 'block';
+	el('go').onclick = () => {              // a tap is what lets a page go full screen and make sound
+		if (touch) whole();
+		el('go').style.display = 'none';
+		el('note').textContent = 'Opening the gate';
+		setTimeout(() => engine.start({ args: ['--main-pack', config.executable + '.pck'] }).then(() => el('cover').remove(), fail), 60);
+	};
+};
+// Back from another app the phone has left full screen: the next tap goes back in.
+if (touch) document.addEventListener('pointerup', () => { if (!el('cover')) whole(); });
+
+const missing = Engine.getMissingFeatures({ threads: false });
+if (missing.length) fail('this browser lacks ' + missing.join(', '));
+else {
+	config.onProgress = (now, all) => {
+		if (!all) return;
+		el('fill').style.width = Math.min(100, now / all * 100) + '%';
+		el('note').textContent = 'Loading ' + Math.round(now / 1e6) + ' of ' + Math.round(all / 1e6) + ' MB';
+	};
+	engine = new Engine(config);
+	Promise.all([engine.init(config.executable), engine.preloadFile(config.executable + '.pck', config.executable + '.pck')]).then(ready, fail);
+}
+</script>
+</body>
+</html>
+
