@@ -41,7 +41,7 @@ body { background: #08090d; color: #e6dfcc; overflow: hidden; touch-action: none
 <div id="turn" class="over">Turn your phone sideways</div>
 <script src="index.js"></script>
 <script>
-const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29465576,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29472712,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 let engine;
 const el = (id) => document.getElementById(id);
 const fail = (err) => { console.error(err); el('bar').style.display = 'none'; el('note').textContent = 'It did not start: ' + (err && err.message || err); };
@@ -59,6 +59,21 @@ if ('serviceWorker' in navigator) {
 		reg.update().catch(() => {});
 	});
 }
+
+// The engine can't go on after this. Say so, instead of leaving a picture that looks frozen.
+let stopped = false;
+const stop = (why) => {
+	if (stopped || el('cover') || !(why instanceof WebAssembly.RuntimeError)) return;
+	stopped = true;
+	const over = document.createElement('div');
+	over.className = 'over';
+	over.innerHTML = '<h1>The game stopped</h1><div>Please send Claude a picture of this.</div><div id="note"></div><button id="go" style="display:block">Start again</button>';
+	document.body.appendChild(over);
+	el('note').textContent = 'Error: ' + why.message + '. Last from the game: ' + (window.lastWords || 'nothing');
+	el('go').onclick = () => location.reload();
+};
+addEventListener('error', (e) => stop(e.error));
+addEventListener('unhandledrejection', (e) => stop(e.reason));
 
 const whole = () => {
 	const root = document.documentElement;
@@ -84,6 +99,7 @@ if (touch) document.addEventListener('pointerup', () => { if (!el('cover')) whol
 const missing = Engine.getMissingFeatures({ threads: false });
 if (missing.length) fail('this browser lacks ' + missing.join(', '));
 else {
+	config.onPrintError = (...words) => { const s = words.join(' '); console.error(s); if (/ERROR/.test(s)) window.lastWords = s.slice(0, 200); };
 	config.onProgress = (now, all) => {
 		if (!all) return;
 		el('fill').style.width = Math.min(100, now / all * 100) + '%';
