@@ -15,6 +15,8 @@ body { background: #08090d; color: #e6dfcc; overflow: hidden; touch-action: none
 .over { position: fixed; inset: 0; background: #08090d; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; text-align: center; }
 .over img { width: 112px; border-radius: 22px; }
 .over h1 { font-weight: normal; letter-spacing: 4px; margin: 0; font-size: 28px; }
+.opening img { animation: breathe 1.8s ease-in-out infinite; will-change: opacity; }          /* goes on while the page is busy */
+@keyframes breathe { 50% { opacity: .45; } }
 #bar { width: 240px; height: 4px; background: #2a2b33; } #fill { width: 0; height: 100%; background: #e6dfcc; }
 #go { display: none; font: 20px Georgia, serif; color: #08090d; background: #e6dfcc; border: 0; border-radius: 28px; padding: 14px 44px; }
 #note { font-size: 14px; opacity: .7; padding: 0 24px; }
@@ -39,9 +41,24 @@ body { background: #08090d; color: #e6dfcc; overflow: hidden; touch-action: none
 <div id="cover" class="over"><img src="index.png" alt=""><h1>Hollow Gate</h1><div id="bar"><div id="fill"></div></div>
 <button id="go">Play</button><div id="note">Loading</div></div>
 <div id="turn" class="over">Turn your phone sideways</div>
+<script>
+// At the end of every frame the engine asks the browser for two things it has just set itself, and the browser
+// has to wait for the graphics to catch up before it can answer. Remembered here instead.
+(() => {
+	const P = window.WebGL2RenderingContext && WebGL2RenderingContext.prototype;
+	if (!P) return;
+	const CUT = 3089, INTO = 36006, READ = 36008;       // SCISSOR_TEST, DRAW_FRAMEBUFFER_BINDING, READ_FRAMEBUFFER
+	const { enable, disable, bindFramebuffer, deleteFramebuffer, getParameter } = P;
+	P.enable = function (what) { if (what === CUT) this.hgCut = true; enable.call(this, what); };
+	P.disable = function (what) { if (what === CUT) this.hgCut = false; disable.call(this, what); };
+	P.bindFramebuffer = function (target, buffer) { if (target !== READ) this.hgInto = buffer; bindFramebuffer.call(this, target, buffer); };
+	P.deleteFramebuffer = function (buffer) { if (this.hgInto === buffer) this.hgInto = null; deleteFramebuffer.call(this, buffer); };
+	P.getParameter = function (what) { return what === CUT ? !!this.hgCut : what === INTO ? this.hgInto || null : getParameter.call(this, what); };
+})();
+</script>
 <script src="index.js"></script>
 <script>
-const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":29472712,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+const config = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":38313556,"index.wasm":39509339},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
 let engine;
 const el = (id) => document.getElementById(id);
 const fail = (err) => { console.error(err); el('bar').style.display = 'none'; el('note').textContent = 'It did not start: ' + (err && err.message || err); };
@@ -60,10 +77,13 @@ if ('serviceWorker' in navigator) {
 	});
 }
 
+window.opened = () => { const cover = el('cover'); if (cover) cover.remove(); };
+
 // The engine can't go on after this. Say so, instead of leaving a picture that looks frozen.
 let stopped = false;
 const stop = (why) => {
-	if (stopped || el('cover') || !(why instanceof WebAssembly.RuntimeError)) return;
+	if (stopped || !(why instanceof WebAssembly.RuntimeError)) return;
+	if (el('cover')) return fail(why);
 	stopped = true;
 	const over = document.createElement('div');
 	over.className = 'over';
@@ -88,13 +108,81 @@ const ready = () => {
 	el('go').style.display = 'block';
 	el('go').onclick = () => {              // a tap is what lets a page go full screen and make sound
 		if (touch) whole();
+		if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});      // saves and packs
 		el('go').style.display = 'none';
 		el('note').textContent = 'Opening the gate';
-		setTimeout(() => engine.start({ args: ['--main-pack', config.executable + '.pck'] }).then(() => el('cover').remove(), fail), 60);
+		el('cover').classList.add('opening');
+		setTimeout(() => engine.start({ args: ['--main-pack', config.executable + '.pck'] }).catch(fail), 60);          // web/boot.gd calls opened()
 	};
 };
 // Back from another app the phone has left full screen: the next tap goes back in.
 if (touch) document.addEventListener('pointerup', () => { if (!el('cover')) whole(); });
+
+// Each area's and creature's art is a file of its own (web/web_packs.gd): fetched when a stage needs it,
+// kept on the phone, and handed to the game.
+const PACKS = {"c_algol": ["42d3038c", 15880532], "c_algol_red": ["faa87ffb", 8802632], "c_anchorite": ["cc7bbbfd", 4874056], "c_bearer": ["32f0198e", 843768], "c_bellkeeper": ["c4eb8460", 6683500], "c_bellows": ["8ef883dd", 3566604], "c_berserker": ["7d26b639", 668264], "c_blightsac": ["2c9a9c0c", 975016], "c_bomber": ["62e6a179", 564856], "c_brambleback": ["9b39455a", 504048], "c_brand": ["3fc255c6", 6038200], "c_broodmother": ["411f7306", 7934672], "c_brute": ["fed1a0ef", 1169524], "c_burrower": ["4ba4ddc8", 418072], "c_buzzer": ["2d605338", 248088], "c_caldera_wyrm": ["c679340e", 7400452], "c_caliper": ["246c3a0e", 3106344], "c_caliper_red": ["1d1c1198", 5587120], "c_charger": ["bcd27b0d", 576796], "c_cinder_tyrant": ["b53e040d", 10388276], "c_cinderling": ["33e89ab9", 824300], "c_cistern_eel": ["90e80924", 4501972], "c_cloud_shepherd": ["52f88ea8", 4756032], "c_colossus": ["389d3370", 5646504], "c_crawler": ["e233ba83", 353180], "c_diver": ["3348a381", 419732], "c_drifter": ["a53a76f8", 448188], "c_drowned_maw": ["c86710d8", 10880504], "c_duelist": ["8667b4c7", 561596], "c_elder_rattle": ["b3a70bad", 640812], "c_facet": ["4560538f", 6395776], "c_gale_heron": ["86775a94", 6494004], "c_glacia": ["d3f2c79f", 6016624], "c_gloomlure": ["b7d0cde8", 775080], "c_gravecaller": ["ec2b6767", 11056144], "c_handbell": ["03b775b8", 516344], "c_hollow_sovereign": ["adbfb556", 11011012], "c_hopper": ["f8879316", 377560], "c_hound": ["b4330b29", 556084], "c_kilnkeeper": ["08daf127", 5770156], "c_kite_dancer": ["33600f5a", 6708724], "c_lamplighter": ["0d3f877f", 9525752], "c_last_regent": ["9d88748f", 6273332], "c_mira": ["9bd8a5f6", 25003736], "c_moss_abbot": ["8e89f070", 6940620], "c_organist": ["80b45aab", 7943512], "c_pendulum": ["85d165b1", 3804276], "c_pouncer": ["53e2ca2e", 707580], "c_rattlepod": ["5aea7c63", 345576], "c_ray": ["e2be4781", 462504], "c_reedpike": ["bba908ec", 528952], "c_regent_shade": ["7812bb8a", 3336328], "c_roller": ["77c0a119", 406520], "c_sentinel": ["301f2586", 551640], "c_shardback": ["1795c709", 638568], "c_shieldbearer": ["b7000874", 466700], "c_sister_vesp": ["af5cf995", 4189832], "c_slagmaw": ["546d0f81", 955676], "c_sniper": ["39f1721a", 447864], "c_spitter": ["befd9100", 501052], "c_stinger": ["9a29e353", 438236], "c_summoner": ["62209d33", 596088], "c_tabor": ["0e9b42a7", 3166716], "c_tabor_lost": ["adc26def", 4566404], "c_tallow": ["33b35b04", 4348264], "c_tallow_burnt": ["196e6ec6", 4758576], "c_thornstag": ["f8cf303e", 10723248], "c_throne_guard": ["0541e1d7", 652908], "c_thuban": ["470b72dd", 7404528], "c_topiarist": ["c1c9db0b", 4389928], "c_turret": ["8992f8b9", 555608], "c_vatback": ["121a8868", 9539168], "c_vela": ["1c30b68c", 23219668], "c_warden": ["5a5c2a45", 5127512], "c_weeper": ["b648c388", 729592], "c_weeping_mask": ["3be136d6", 6544592], "c_zenith": ["34bead52", 20534044], "z_abyssal": ["1de925cb", 1388524], "z_aerie": ["a94e2e6b", 1430288], "z_ascent": ["a1b3d88d", 803036], "z_ashen_stone": ["735d7b86", 1093792], "z_belfry": ["1878b70e", 1326116], "z_cistern": ["6f1939e2", 1243712], "z_crystal": ["e41ccff8", 1367780], "z_dusk": ["666f4f32", 1416748], "z_hollow_throne": ["9e9687eb", 1083388], "z_kilns": ["87fe07ac", 1382108], "z_mossgrave": ["5de232b4", 1312904], "z_tear_stone": ["33dbffe1", 1247008], "z_verdant": ["74200f41", 1612264], "z_verdigris": ["a65d97d1", 1267420]};               // name -> [version, bytes]
+const packs = (() => {
+	const held = {}, going = {}, inGame = new Set(), kept = new Set();
+	const url = (n) => 'packs/' + n + '.pck?v=' + PACKS[n][0];
+	const store = window.caches ? caches.open('hg-packs').catch(() => null) : Promise.resolve(null);
+	const known = store.then(async (c) => {            // drop what an older build left
+		if (!c) return;
+		const now = new Map(Object.keys(PACKS).map((n) => [new URL(url(n), location.href).href, n]));
+		for (const r of await c.keys()) { if (now.has(r.url)) kept.add(now.get(r.url)); else await c.delete(r); }
+	}).catch(() => {});
+	const mb = (b) => Math.round(b / 1e6);
+	const size = (names) => names.reduce((sum, n) => sum + PACKS[n][1], 0);
+	let trouble = false, all = false;
+	const load = async (n) => {
+		const c = await store; await known;
+		const have = c && await c.match(url(n));
+		if (have) { const b = await have.arrayBuffer(); if (b.byteLength === PACKS[n][1]) return b; }
+		const r = await fetch(url(n));
+		if (!r.ok) throw new Error('pack ' + n + ': ' + r.status);
+		const reader = r.body.getReader(), bits = [];
+		let got = 0;
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) break;
+			bits.push(value); got += value.length; if (going[n] !== undefined) going[n] = got;
+		}
+		const b = await new Blob(bits).arrayBuffer();
+		if (c) await c.put(url(n), new Response(b, { headers: { 'Content-Type': 'application/octet-stream' } })).then(() => kept.add(n), () => {});
+		return b;
+	};
+	const get = async (n) => {
+		going[n] = 0;
+		for (;;) {
+			try { held[n] = await load(n); trouble = false; break; }
+			catch (e) { trouble = true; console.warn(String(e)); await new Promise((r) => setTimeout(r, 2000)); }
+		}
+		delete going[n];
+	};
+	const list = (s) => s.split(',').filter((n) => n);
+	return {
+		want(s) { for (const n of list(s)) if (!held[n] && going[n] === undefined && !inGame.has(n)) { if (PACKS[n]) get(n); else { console.error('ERROR: no pack ' + n); inGame.add(n); } } },
+		state(s) {
+			const names = list(s), left = names.filter((n) => !held[n] && !inGame.has(n));
+			if (!left.length) return 'ready';
+			if (trouble) return 'This area is not on your phone yet, and there is no connection. Still trying.';
+			const got = left.reduce((sum, n) => sum + (going[n] || 0), size(names.filter((n) => held[n])));
+			return 'Fetching this area, ' + mb(got) + ' of ' + Math.max(1, mb(size(names))) + ' MB';
+		},
+		put(n) { if (!held[n]) return; engine.copyToFS('/packs/' + n + '.pck', held[n]); delete held[n]; inGame.add(n); },
+		async keepAll() {
+			if (all) return;
+			all = true;
+			for (const n of Object.keys(PACKS)) { if (!kept.has(n)) { try { await load(n); } catch (e) { trouble = true; break; } } }
+			all = false;
+		},
+		left() {
+			const names = Object.keys(PACKS).filter((n) => !kept.has(n));
+			if (!names.length) return 'none';
+			return all ? 'Downloading, ' + mb(size(names)) + ' MB to go' : 'Download the whole game, ' + mb(size(names)) + ' MB';
+		},
+	};
+})();
+window.packs = packs;
 
 const missing = Engine.getMissingFeatures({ threads: false });
 if (missing.length) fail('this browser lacks ' + missing.join(', '));

@@ -4,7 +4,7 @@
 // Incrementing CACHE_VERSION will kick off the install event and force
 // previously cached resources to be updated from the network.
 /** @type {string} */
-const CACHE_VERSION = '1798513577|5334379';
+const CACHE_VERSION = '1798802093|14148222';
 /** @type {string} */
 const CACHE_PREFIX = 'Hollow Gate-sw-cache-';
 const CACHE_NAME = CACHE_PREFIX + CACHE_VERSION;
